@@ -95,6 +95,17 @@ jobs:
               rm -f fs/stat.c.rej
               fixed="fs/stat.c"
             fi
+            if [ -f scripts/kallsyms.c.rej ] \
+               && [ "$(grep -c '^@@' scripts/kallsyms.c.rej)" = 1 ] \
+               && grep -q '^+static int ksu_susfs_symbol_hide;' scripts/kallsyms.c.rej \
+               && ! grep -q '^static int ksu_susfs_symbol_hide;' scripts/kallsyms.c; then
+              sed -i 's/^static int base_relative;$/&\nstatic int ksu_susfs_symbol_hide;/' scripts/kallsyms.c
+              sed -i 's|"\[--base-relative\] < in.map > out.S\\n");|"[--base-relative] [--ksu-susfs-symbol-hide] < in.map > out.S\\n");|' scripts/kallsyms.c
+              grep -q '^static int ksu_susfs_symbol_hide;' scripts/kallsyms.c
+              grep -q 'ksu-susfs-symbol-hide\] < in.map' scripts/kallsyms.c
+              rm -f scripts/kallsyms.c.rej
+              fixed="${fixed:+$fixed; }scripts/kallsyms.c"
+            fi
             left="$(find . -name '*.rej' -not -path './out/*')"
             for f in $left; do
               python3 - "$f" <<'PY'
