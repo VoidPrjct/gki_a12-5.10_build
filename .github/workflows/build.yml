@@ -96,6 +96,19 @@ jobs:
               fixed="fs/stat.c"
             fi
             left="$(find . -name '*.rej' -not -path './out/*')"
+            for f in $left; do
+              python3 - "$f" <<'PY'
+          import sys
+          t=open(sys.argv[1],errors='replace').read()[:7000]
+          print("::error file="+sys.argv[1]+"::"+t.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))
+          PY
+            done
+            python3 - <<'PY'
+          import re
+          t=open('scripts/kallsyms.c',errors='replace').read().split('\n')
+          out=[f"{i+1}: {l}" for i,l in enumerate(t) if re.search(r'lto-clang|lto_clang|ksu-susfs|getopt_long|static void usage|long_options|absolute-percpu|--all-symbols',l)]
+          print("::error title=kallsyms.c::"+"%0A".join(out)[:6000])
+          PY
             if [ -z "$fixed" ] || [ -n "$left" ]; then
               echo "::error::SUSFS patch rejects: ${left:-none fixed}"
               exit 1
