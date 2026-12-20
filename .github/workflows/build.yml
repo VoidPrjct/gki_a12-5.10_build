@@ -7,6 +7,7 @@ permissions:
   contents: write
 
 env:
+  TZ: Asia/Jakarta
   KERNEL_REPO: https://github.com/VoidPrjct/kernel_common_a12-5.10
   KERNEL_BRANCH: Scarlet-Base
   NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst
@@ -113,7 +114,7 @@ jobs:
           cp anykernel/banner AnyKernel3/banner
           if grep -rIn -i -E 'scalar|putra' AnyKernel3; then exit 1; fi
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
-          ZIP="Scarlet-${KVER%%-*}-KSUNext-$(date -u +%Y%m%d-%H%M).zip"
+          ZIP="Scarlet-${KVER%%-*}-KSUNext-$(date +%Y%m%d-%H%M)-WIB.zip"
           (cd AnyKernel3 && zip -r9 "../$ZIP" . -x '*.git*')
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
