@@ -89,7 +89,7 @@ jobs:
         run: |
           IMG=out/arch/arm64/boot/Image
           ls -l "$IMG"
-          VER=$(grep -a -o -m1 'Linux version [^ ]*' "$IMG" || true)
+          VER=$(grep -a -o -m1 'Linux version [0-9][^ ]*' "$IMG" || true)
           echo "::notice title=banner::${VER:-none}"
           KVER=${VER#Linux version }
           case "$KVER" in
@@ -106,7 +106,7 @@ jobs:
           cp anykernel/banner AnyKernel3/banner
           if grep -rIn -i -E 'scalar|putra' AnyKernel3; then exit 1; fi
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
-          ZIP="Scarlet-${KVER}-KSUNext-$(date -u +%Y%m%d-%H%M).zip"
+          ZIP="Scarlet-${KVER%%-*}-KSUNext-$(date -u +%Y%m%d-%H%M).zip"
           (cd AnyKernel3 && zip -r9 "../$ZIP" . -x '*.git*')
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
