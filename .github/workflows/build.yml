@@ -66,20 +66,37 @@ jobs:
           grep -E '^CONFIG_(LTO_CLANG_THIN|LTO_CLANG_FULL|KSU|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config || true
           grep -q '^CONFIG_LTO_CLANG_THIN=y' out/.config
           grep -q '^CONFIG_KSU=y' out/.config
+          echo "::notice title=config::$(grep -E '^CONFIG_(LTO_CLANG_THIN|KSU|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config | tr '\n' ' ')"
 
       - name: Build
         working-directory: kernel
         run: make $MAKE_FLAGS -j"$(nproc)" Image
+
+      - name: Upload raw Image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scarlet-raw
+          path: |
+            kernel/out/arch/arm64/boot/Image
+            kernel/out/.config
+          include-hidden-files: true
+          if-no-files-found: ignore
+          compression-level: 6
 
       - name: Check Image
         working-directory: kernel
         run: |
           IMG=out/arch/arm64/boot/Image
           ls -l "$IMG"
-          VER=$(strings "$IMG" | grep -m1 'Linux version')
-          echo "$VER"
-          echo "$VER" | grep -q 'Linux version 5\.10\.[0-9]*-Scarlet ('
-          echo "KVER=$(echo "$VER" | awk '{print $3}')" >> "$GITHUB_ENV"
+          VER=$(grep -a -o -m1 'Linux version [^ ]*' "$IMG" || true)
+          echo "::notice title=banner::${VER:-none}"
+          KVER=${VER#Linux version }
+          case "$KVER" in
+            5.10.*-Scarlet*) ;;
+            *) echo "::error::unexpected version string: ${KVER:-empty}"; exit 1 ;;
+          esac
+          echo "KVER=$KVER" >> "$GITHUB_ENV"
 
       - name: Package AnyKernel3
         run: |
