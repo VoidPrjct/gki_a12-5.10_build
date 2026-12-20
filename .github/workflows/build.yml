@@ -12,8 +12,8 @@ env:
   NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst
   KSUN_REF: 637c18ba359ea6e63bb7d32e1876853513dc447c
   AK3_REPO: https://github.com/lifeats666ln/AnyKernel3
-  KBUILD_BUILD_USER: VoidPrjct
-  KBUILD_BUILD_HOST: github
+  KBUILD_BUILD_USER: Scarlet
+  KBUILD_BUILD_HOST: VoidPrjct
   MAKE_FLAGS: O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
 
 jobs:
