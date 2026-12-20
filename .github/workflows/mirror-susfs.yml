@@ -29,12 +29,14 @@ jobs:
 
       - name: Import
         run: |
+          fail() { echo "::error title=import::$1"; exit 1; }
           rm -rf vendor/susfs4ksu
-          mkdir -p vendor/susfs4ksu
-          cp -r /tmp/susfs/kernel_patches /tmp/susfs/KernelSU vendor/susfs4ksu/
-          echo "https://gitlab.com/simonpunk/susfs4ksu/-/commit/$SHA" > vendor/susfs4ksu/SOURCE
+          mkdir -p vendor/susfs4ksu || fail mkdir
+          cp -r /tmp/susfs/kernel_patches /tmp/susfs/KernelSU vendor/susfs4ksu/ || fail cp
+          echo "https://gitlab.com/simonpunk/susfs4ksu/-/commit/$SHA" > vendor/susfs4ksu/SOURCE || fail source
           git config user.name VoidPrjct
           git config user.email 359544170+VoidPrjct@users.noreply.github.com
-          git add vendor
-          git commit -m "susfs: import susfs4ksu gki-android12-5.10 ${SHA:0:7}"
-          git push
+          git add vendor || fail add
+          git commit -m "susfs: import susfs4ksu gki-android12-5.10 ${SHA:0:7}" || fail "commit: $(git status --short | head -3 | tr '\n' ' ')"
+          git push 2>&1 | tail -5 > /tmp/push.txt || true
+          if ! git ls-remote --exit-code origin refs/heads/main | grep -q "$(git rev-parse HEAD)"; then fail "push: $(tr '\n' ' ' < /tmp/push.txt)"; fi
