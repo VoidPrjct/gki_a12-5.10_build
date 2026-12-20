@@ -55,6 +55,13 @@ jobs:
           test "$(git -C KernelSU-Next rev-parse HEAD)" = "$KSUN_REF"
           git -C KernelSU-Next log -1 --format='KernelSU-Next %h %s'
 
+      - name: Set hook mode string
+        working-directory: kernel
+        run: |
+          f=KernelSU-Next/kernel/supercall/dispatch.c
+          sed -i 's/strscpy(cmd.mode, "Tracepoint"/strscpy(cmd.mode, "Scarlet-Hook"/' "$f"
+          grep -q 'strscpy(cmd.mode, "Scarlet-Hook"' "$f"
+
       - name: Configure
         working-directory: kernel
         run: |
