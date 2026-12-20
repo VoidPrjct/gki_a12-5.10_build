@@ -11,7 +11,15 @@ env:
   KERNEL_REPO: https://github.com/VoidPrjct/kernel_common_a12-5.10
   KERNEL_BRANCH: Scarlet-Base
   NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst
-  KSUN_REF: 637c18ba359ea6e63bb7d32e1876853513dc447c
+  KSUN_REPO: https://github.com/pershoot/KernelSU-Next.git
+  KSUN_REF: ca03c0f9b08dbf74694f3f5480bb39c9df3c43f2
+  SUSFS_REPO: https://gitlab.com/simonpunk/susfs4ksu.git
+  SUSFS_BRANCH: gki-android12-5.10
+  SUSFS_REF: 6f9968f20f0afa11a21f40ed159262c3b3881c73
+  PERSHOOT_SUSFS_REPO: https://gitlab.com/pershoot/susfs4ksu.git
+  PERSHOOT_SUSFS_PICKS: c295ff24c3108934d1ed800510d62a8724ee2925 08cbf196246bfec6844beaaf89073a5b49df2895 2e6b9936e3ab100c21b76f708f1076f95112836e
+  NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
+  NOMOUNT_REF: cd1cc931bafe07aafa42a5836fcaef0175a9d05a
   AK3_REPO: https://github.com/lifeats666ln/AnyKernel3
   KBUILD_BUILD_USER: Scarlet
   KBUILD_BUILD_HOST: VoidPrjct
@@ -30,7 +38,10 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bc bison flex libssl-dev libelf-dev zstd cpio lz4 zip
+          sudo apt-get install -y --no-install-recommends bc bison flex libssl-dev libelf-dev zstd cpio lz4 zip tzdata
+
+      - name: Check timezone
+        run: date
 
       - name: Fetch kernel source
         run: git clone --depth 1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
@@ -49,18 +60,76 @@ jobs:
           clang --version | head -n1
           ld.lld --version
 
-      - name: Add KernelSU-Next
+      - name: Add KernelSU-Next (pershoot dev-susfs)
         working-directory: kernel
         run: |
-          curl -fLSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/${KSUN_REF}/kernel/setup.sh" | bash -s "$KSUN_REF"
+          git clone --no-checkout "$KSUN_REPO" KernelSU-Next
+          git -C KernelSU-Next fetch --depth=50 origin "$KSUN_REF"
+          git -C KernelSU-Next checkout --detach --quiet "$KSUN_REF"
           test "$(git -C KernelSU-Next rev-parse HEAD)" = "$KSUN_REF"
+          ln -sfn ../KernelSU-Next/kernel drivers/kernelsu
+          grep -q kernelsu drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           git -C KernelSU-Next log -1 --format='KernelSU-Next %h %s'
+
+      - name: Apply SUSFS built-in
+        working-directory: kernel
+        run: |
+          set -euo pipefail
+          git clone --branch "$SUSFS_BRANCH" "$SUSFS_REPO" ../susfs4ksu
+          git -C ../susfs4ksu checkout --quiet "$SUSFS_REF"
+          test "$(git -C ../susfs4ksu rev-parse HEAD)" = "$SUSFS_REF"
+          git -C ../susfs4ksu config user.name VoidPrjct
+          git -C ../susfs4ksu config user.email 359544170+VoidPrjct@users.noreply.github.com
+          git -C ../susfs4ksu fetch "$PERSHOOT_SUSFS_REPO" $PERSHOOT_SUSFS_PICKS
+          for c in $PERSHOOT_SUSFS_PICKS; do git -C ../susfs4ksu cherry-pick "$c"; done
+          P=../susfs4ksu/kernel_patches
+          cp "$P"/fs/* fs/
+          cp "$P"/include/linux/* include/linux/
+          PATCH=$(ls "$P"/50_add_susfs_in_gki-android12-5.10.patch)
+          if ! patch -p1 < "$PATCH"; then
+            fixed=""
+            if [ -f fs/stat.c.rej ] && grep -q '^+orig_flow:' fs/stat.c.rej \
+               && grep -qF 'error = user_path_at(dfd, filename, lookup_flags, &path);' fs/stat.c \
+               && patch -p1 < "$GITHUB_WORKSPACE/patches/stat_vfs_statx_lts.patch"; then
+              rm -f fs/stat.c.rej
+              fixed="fs/stat.c"
+            fi
+            left="$(find . -name '*.rej' -not -path './out/*')"
+            if [ -z "$fixed" ] || [ -n "$left" ]; then
+              echo "::error::SUSFS patch rejects: ${left:-none fixed}"
+              exit 1
+            fi
+            echo "SUSFS rejects resolved: $fixed"
+          fi
+          find . -name '*.orig' -not -path './out/*' -delete
+          if grep -q 'VMA_PAD_START(' fs/proc/task_mmu.c && ! grep -qE '#include <linux/pgsize_migration(_inline)?\.h>|define VMA_PAD_START' fs/proc/task_mmu.c; then
+            sed -i '1a #ifndef VMA_PAD_START\n#define VMA_PAD_START(vma) ((vma)->vm_end)\n#endif' fs/proc/task_mmu.c
+            echo "added VMA_PAD_START fallback"
+          fi
+          grep -rn 'SUSFS_VERSION' include/linux/susfs*.h | head -3 || true
+          grep -rq 'v2.4.0' include/linux/susfs*.h || echo "::warning::v2.4.0 not found in susfs headers"
+
+      - name: Integrate NoMount
+        working-directory: kernel
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/nomount-setup.sh" "https://raw.githubusercontent.com/maxsteeel/nomount/${NOMOUNT_REF}/kernel/setup.sh"
+          chmod 0755 "$RUNNER_TEMP/nomount-setup.sh"
+          git clone --no-checkout "$NOMOUNT_REPO" NoMount
+          git -C NoMount fetch --depth=1 origin "$NOMOUNT_REF"
+          git -C NoMount checkout --detach --quiet "$NOMOUNT_REF"
+          "$RUNNER_TEMP/nomount-setup.sh" "$NOMOUNT_REF"
+          test -L fs/nomount
+          test "$(git -C NoMount rev-parse HEAD)" = "$NOMOUNT_REF"
+          grep -n nomount fs/Makefile fs/Kconfig
 
       - name: Set hook mode string
         working-directory: kernel
         run: |
           f=KernelSU-Next/kernel/supercall/dispatch.c
-          sed -i 's/strscpy(cmd.mode, "Tracepoint"/strscpy(cmd.mode, "Scarlet-Hook"/' "$f"
+          sed -i -E 's/strscpy\(cmd\.mode, "(Tracepoint|Kprobes|Hybrid|Inline)"/strscpy(cmd.mode, "Scarlet-Hook"/' "$f"
+          grep -n 'strscpy(cmd.mode' "$f"
           grep -q 'strscpy(cmd.mode, "Scarlet-Hook"' "$f"
 
       - name: Configure
@@ -69,12 +138,19 @@ jobs:
           make $MAKE_FLAGS gki_defconfig
           scripts/config --file out/.config \
             -d LTO_CLANG_FULL -e LTO_CLANG_THIN \
-            -e KSU -d LOCALVERSION_AUTO
+            -e KSU -d LOCALVERSION_AUTO \
+            -e KSU_SUSFS -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT -e KSU_SUSFS_SUS_MAP \
+            -e KSU_SUSFS_PRIORITY_UID_FILTER \
+            -e NOMOUNT
           make $MAKE_FLAGS olddefconfig
-          grep -E '^CONFIG_(LTO_CLANG_THIN|LTO_CLANG_FULL|KSU|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config || true
+          grep -E '^CONFIG_(LTO_CLANG_THIN|LTO_CLANG_FULL|KSU|KSU_SUSFS[A-Z_]*|NOMOUNT|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config || true
           grep -q '^CONFIG_LTO_CLANG_THIN=y' out/.config
           grep -q '^CONFIG_KSU=y' out/.config
-          echo "::notice title=config::$(grep -E '^CONFIG_(LTO_CLANG_THIN|KSU|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config | tr '\n' ' ')"
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          grep -q '^CONFIG_NOMOUNT=y' out/.config
+          echo "::notice title=config::$(grep -E '^CONFIG_(LTO_CLANG_THIN|KSU|KSU_SUSFS|NOMOUNT|KPROBES|CFI_CLANG|LOCALVERSION|LOCALVERSION_AUTO)[= ]' out/.config | tr '\n' ' ')"
 
       - name: Build
         working-directory: kernel
@@ -105,6 +181,7 @@ jobs:
             *) echo "::error::unexpected version string: ${KVER:-empty}"; exit 1 ;;
           esac
           echo "KVER=$KVER" >> "$GITHUB_ENV"
+          echo "::notice title=timestamp::$(grep -a -o -m1 'PREEMPT.*20[0-9][0-9]' "$IMG" || true)"
 
       - name: Package AnyKernel3
         run: |
@@ -114,7 +191,7 @@ jobs:
           cp anykernel/banner AnyKernel3/banner
           if grep -rIn -i -E 'scalar|putra' AnyKernel3; then exit 1; fi
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
-          ZIP="Scarlet-${KVER%%-*}-KSUNext-$(date +%Y%m%d-%H%M)-WIB.zip"
+          ZIP="Scarlet-${KVER%%-*}-KSUNext-SUSFS2.4.0-NoMount-$(date +%Y%m%d-%H%M)-WIB.zip"
           (cd AnyKernel3 && zip -r9 "../$ZIP" . -x '*.git*')
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
