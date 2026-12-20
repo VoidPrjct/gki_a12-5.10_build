@@ -1,0 +1,108 @@
+name: KMI check
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: kernel commit that boots (full sha)
+        default: 79c392c6623b0661fc85af9ef9be48944f12ff5b
+      head_ref:
+        description: kernel ref to compare against base
+        default: Scarlet-Base
+
+env:
+  KERNEL_REPO: https://github.com/VoidPrjct/kernel_common_a12-5.10
+  NEUTRON_URL: https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst
+  KSUN_REF: 637c18ba359ea6e63bb7d32e1876853513dc447c
+  KBUILD_BUILD_USER: Scarlet
+  KBUILD_BUILD_HOST: VoidPrjct
+  MAKE_FLAGS: O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [base, head]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bc bison flex libssl-dev libelf-dev zstd cpio lz4
+
+      - name: Fetch kernel source
+        run: |
+          if [ "${{ matrix.which }}" = base ]; then REF="${{ inputs.base_ref }}"; else REF="${{ inputs.head_ref }}"; fi
+          git init -q kernel
+          git -C kernel remote add origin "$KERNEL_REPO"
+          git -C kernel fetch -q --depth 1 origin "$REF"
+          git -C kernel checkout -q FETCH_HEAD
+          echo "::notice title=${{ matrix.which }}::$(git -C kernel log -1 --format='%h %s')"
+
+      - name: Fetch Neutron Clang
+        run: |
+          curl -fL --retry 3 -o neutron.tar.zst "$NEUTRON_URL"
+          mkdir neutron
+          tar --zstd -xf neutron.tar.zst -C neutron
+          CLANG=$(find neutron -maxdepth 3 -name clang \( -type f -o -type l \) -path '*/bin/*' | head -n1)
+          echo "$(dirname "$(realpath -s "$CLANG")")" >> "$GITHUB_PATH"
+
+      - name: Add KernelSU-Next
+        working-directory: kernel
+        run: |
+          curl -fLSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/${KSUN_REF}/kernel/setup.sh" | bash -s "$KSUN_REF"
+
+      - name: Configure
+        working-directory: kernel
+        run: |
+          make $MAKE_FLAGS gki_defconfig
+          scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN -e KSU -d LOCALVERSION_AUTO
+          make $MAKE_FLAGS olddefconfig
+
+      - name: Build
+        working-directory: kernel
+        run: make $MAKE_FLAGS -j"$(nproc)" Image
+
+      - name: Extract export CRCs
+        working-directory: kernel
+        run: |
+          llvm-nm out/vmlinux | awk '$2=="A" && $3 ~ /^__crc_/ {print substr($3,7), $1}' | sort > ../crc-${{ matrix.which }}.txt
+          wc -l ../crc-${{ matrix.which }}.txt
+          echo "::notice title=crc-count-${{ matrix.which }}::$(wc -l < ../crc-${{ matrix.which }}.txt) symbols"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crc-${{ matrix.which }}
+          path: crc-${{ matrix.which }}.txt
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: crc-*
+          merge-multiple: true
+
+      - name: Diff
+        run: |
+          join -j1 crc-base.txt crc-head.txt | awk '$2!=$3 {print $1}' > changed.txt
+          join -v1 crc-base.txt crc-head.txt | awk '{print $1}' > removed.txt
+          join -v2 crc-base.txt crc-head.txt | awk '{print $1}' > added.txt
+          echo "::notice title=summary::changed=$(wc -l < changed.txt) removed=$(wc -l < removed.txt) added=$(wc -l < added.txt) total_base=$(wc -l < crc-base.txt)"
+          echo "::notice title=changed-sample::$(head -60 changed.txt | tr '\n' ' ')"
+          echo "::notice title=removed-sample::$(head -30 removed.txt | tr '\n' ' ')"
+          echo "::notice title=added-sample::$(head -30 added.txt | tr '\n' ' ')"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crc-diff
+          path: |
+            changed.txt
+            removed.txt
+            added.txt
