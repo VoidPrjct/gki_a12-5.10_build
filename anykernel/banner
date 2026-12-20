@@ -1,0 +1,36 @@
+    +    .      *     .        _.--._    .
+       .     .     *      .  .'      '.
+    *      .     +       ---(----------)---
+                             '.______.'  *
+       _____                 __     __
+      / ___/_________ ______/ /__  / /_  .
+      \__ \/ ___/ __ `/ ___/ / _ \/ __/
+     ___/ / /__/ /_/ / /  / /  __/ /_  +
+    /____/\___/\__,_/_/  /_/\___/\__/
+   ______________________________/\______
+   .  ~  k   e   r   n   e   l  ~  \/  .
+        magnitude only. no direction.
+
+   ~ # pacman -S scarlet
+   resolving dependencies...
+    -> android12-5.10 lts
+    -> aosp clang+cfi
+    -> bore ? adios.
+    -> KernelSU-Next + SUSFS
+   :: no governor cosplay.
+   :: no borrowed glory.
+   :: quiet systems last.
+   :: loud ones get patched.
+   (1/1) scarlet [##########] 100%
+
+   :: post-install note
+    _________________________________________
+   |                                         |
+   |  and the universe said                  |
+   |                                         |
+   |    you are the universe                 |
+   |    tasting itself,                      |
+   |    talking to itself,                   |
+   |    reading its own code.                |
+   |_________________________________________|
+                                --VoidPrjct
