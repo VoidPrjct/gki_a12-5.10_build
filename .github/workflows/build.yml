@@ -2,6 +2,11 @@ name: Scarlet kernel
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_kmi_change:
+        description: Build the zip even if exported symbol CRCs differ from the booting kernel
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -180,6 +185,24 @@ jobs:
         working-directory: kernel
         run: make $MAKE_FLAGS -j"$(nproc)" Image
 
+      - name: KMI gate
+        working-directory: kernel
+        run: |
+          llvm-nm out/vmlinux | awk '$2=="A" && $3 ~ /^__crc_/ {print substr($3,7), $1}' | sort > ../crc-head.txt
+          B="$GITHUB_WORKSPACE/kmi/crc-base.txt"
+          join -j1 "$B" ../crc-head.txt | awk '$2!=$3 {print $1}' > ../kmi-changed.txt
+          join -v1 "$B" ../crc-head.txt | awk '{print $1}' > ../kmi-removed.txt
+          join -v2 "$B" ../crc-head.txt | awk '{print $1}' > ../kmi-added.txt
+          C=$(wc -l < ../kmi-changed.txt); RM=$(wc -l < ../kmi-removed.txt); AD=$(wc -l < ../kmi-added.txt)
+          echo "::notice title=kmi::changed=$C removed=$RM added=$AD of $(wc -l < "$B") baseline symbols"
+          echo "::notice title=kmi-changed::$(head -80 ../kmi-changed.txt | tr '\n' ' ')"
+          echo "::notice title=kmi-removed::$(head -40 ../kmi-removed.txt | tr '\n' ' ')"
+          echo "::notice title=kmi-added::$(head -60 ../kmi-added.txt | tr '\n' ' ')"
+          if [ "$((C + RM))" -gt 0 ] && [ "${{ inputs.allow_kmi_change }}" != "true" ]; then
+            echo "::error::KMI changed ($C CRCs changed, $RM removed); vendor modules would be rejected at boot"
+            exit 1
+          fi
+
       - name: Upload raw Image
         if: always()
         uses: actions/upload-artifact@v4
@@ -188,6 +211,9 @@ jobs:
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
+            kmi-changed.txt
+            kmi-removed.txt
+            kmi-added.txt
           include-hidden-files: true
           if-no-files-found: ignore
           compression-level: 6
