@@ -25,7 +25,6 @@ env:
   PERSHOOT_SUSFS_PICKS: c295ff24c3108934d1ed800510d62a8724ee2925 08cbf196246bfec6844beaaf89073a5b49df2895 2e6b9936e3ab100c21b76f708f1076f95112836e
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   NOMOUNT_REF: cd1cc931bafe07aafa42a5836fcaef0175a9d05a
-  AK3_REPO: https://github.com/lifeats666ln/AnyKernel3
   KBUILD_BUILD_USER: Scarlet
   KBUILD_BUILD_HOST: VoidPrjct
   MAKE_FLAGS: O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
@@ -235,14 +234,11 @@ jobs:
 
       - name: Package AnyKernel3
         run: |
-          git clone --depth 1 "$AK3_REPO" AnyKernel3
-          rm -rf AnyKernel3/.git AnyKernel3/.github AnyKernel3/README.md
-          sed -i -e 's/Scalar/Scarlet/g' -e 's/putraax[yz][yz]/VoidPrjct/g' AnyKernel3/anykernel.sh
-          cp anykernel/banner AnyKernel3/banner
-          if grep -rIn -i -E 'scalar|putra' AnyKernel3; then exit 1; fi
+          cp -a anykernel AnyKernel3
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
           ZIP="Scarlet-${KVER%%-*}-KSUNext-SUSFS2.4.0-NoMount-$(date +%Y%m%d-%H%M)-WIB.zip"
           (cd AnyKernel3 && zip -r9 "../$ZIP" . -x '*.git*')
+          echo "::notice title=zip::$(unzip -l "$ZIP" | awk 'NR>3 {print $4}' | grep -v '^$' | tr '\n' ' ')"
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
