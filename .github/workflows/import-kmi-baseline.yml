@@ -1,0 +1,36 @@
+name: Import KMI baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: KMI check run whose crc-base artifact is the baseline
+        default: "50668360037"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: crc-base
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dl
+
+      - name: Commit baseline
+        run: |
+          mkdir -p kmi
+          cp dl/crc-base.txt kmi/crc-base.txt
+          wc -l kmi/crc-base.txt
+          git config user.name VoidPrjct
+          git config user.email 359544170+VoidPrjct@users.noreply.github.com
+          git add kmi
+          git commit -m "kmi: import export CRC baseline of the booting kernel"
+          git push
